@@ -1,7 +1,9 @@
 import { lstat, mkdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { approve, init, reject, retry, run, snapshot, submit } from '../src/relayloom.mjs';
+import { executeRoute, previewRoute } from '../src/router.mjs';
 import { readJson, readState, withLock, writeJson } from '../src/storage.mjs';
 
 const root = join('.relayloom', 'inbox');
@@ -41,15 +43,17 @@ async function readLocalJson(file) {
 function handoff(state, id) {
   const index = state.plan.tasks.findIndex((task) => task.id === id);
   if (index === -1) throw new Error(`Unknown task ${id}`);
-  const { status, revision } = state.records[id];
+  const { status, revision, attempts } = state.records[id];
   if (!Number.isSafeInteger(revision) || revision < 1) throw new Error(`Invalid revision for ${id}`);
   // Numeric file names also work with case-insensitive filesystems and reserved names.
   const suffix = `${index + 1}-${revision}.json`;
   return {
     status,
+    attempt: attempts,
     workId: `${state.workflowId}/${id}/${revision}`,
     jobFile: join(root, `job-${suffix}`),
     resultFile: join(root, `result-${suffix}`),
+    claimFile: join(root, `route-${index + 1}-${revision}-${attempts}.json`),
   };
 }
 
@@ -108,6 +112,25 @@ async function collect(id) {
   return submit(stateFile, id, evidence);
 }
 
+async function route([id, name, mode, approval, executable], options) {
+  const dryRun = mode === undefined || mode === '--dry-run';
+  const state = await readState(stateFile);
+  const { status, attempt, workId, jobFile, claimFile, resultFile } = handoff(state, id);
+  if (status !== 'blocked' && status !== 'running') {
+    throw new Error(`${id} is ${status}. Routing requires a dispatched job.`);
+  }
+  const task = state.plan.tasks.find((entry) => entry.id === id);
+  const dependencies = task.dependsOn.map((id) => ({ id, ...state.records[id].result }));
+  const job = { workId, task, dependencies };
+  if (!isDeepStrictEqual(await readLocalJson(jobFile), job)) {
+    throw new Error(`Existing brief differs at ${jobFile}`);
+  }
+  const preview = previewRoute(name, job, attempt);
+  if (dryRun) return JSON.stringify(preview, null, 2);
+  await executeRoute(preview, approval, executable, { task, claimFile, resultFile }, options);
+  return `Saved ${resultFile}. Use collect ${id} to submit its evidence for review.`;
+}
+
 async function status() {
   const data = await snapshot(stateFile);
   const { records } = await readState(stateFile);
@@ -121,11 +144,17 @@ async function status() {
 const usage = `File handoff for human or AI workers
   node examples/inbox.mjs init
   node examples/inbox.mjs dispatch
+  node examples/inbox.mjs route <task-id> <claude-sonnet|claude-haiku|codex|antigravity> [--dry-run]
+  node examples/inbox.mjs route <task-id> <route> --execute <preview-approval> <absolute-executable>
   node examples/inbox.mjs collect <task-id>
   node examples/inbox.mjs status
   node examples/inbox.mjs approve <task-id> <review-note>
   node examples/inbox.mjs reject <task-id> <review-note>
-  node examples/inbox.mjs retry <task-id> <reconciliation-note>`;
+  node examples/inbox.mjs retry <task-id> <reconciliation-note>
+
+Use route previews offline. Execute only public text you reviewed in the preview, with a trusted local
+CLI in a dedicated profile free of private instructions and integrations. Antigravity also requires
+wildcard tool denials for command, read_file, write_file, read_url, execute_url, download_url and mcp.`;
 
 const commands = {
   init: { count: 0, execute: initialize },
@@ -137,20 +166,30 @@ const commands = {
   retry: { count: 2, execute: (id, note) => retry(stateFile, id, note) },
 };
 
-const [command, ...args] = process.argv.slice(2);
-try {
+function validRouteArgs(args) {
+  return args.length === 2 || (args.length === 3 && args[2] === '--dry-run')
+    || (args.length === 5 && args[2] === '--execute');
+}
+
+export async function runInbox([command, ...args], options) {
   if (!command || command === '--help' || command === 'help') {
-    console.log(usage);
-  } else {
-    if (!Object.hasOwn(commands, command) || commands[command].count !== args.length) {
-      throw new Error(`Invalid arguments\n${usage}`);
-    }
-    await checkDirectories(command === 'init');
-    // Serialize job/revision lookup with collection and operator decisions.
-    const status = await withLock(join(root, 'inbox'), () => commands[command].execute(...args));
-    if (typeof status === 'string') console.log(status);
+    return usage;
   }
-} catch (error) {
-  console.error(`Inbox: ${error.message}`);
-  process.exitCode = 1;
+  const valid = command === 'route' ? validRouteArgs(args)
+    : Object.hasOwn(commands, command) && commands[command].count === args.length;
+  if (!valid) throw new Error(`Invalid arguments\n${usage}`);
+  await checkDirectories(command === 'init');
+  // Serialize job/revision lookup with collection and operator decisions.
+  return withLock(join(root, 'inbox'), () =>
+    command === 'route' ? route(args, options) : commands[command].execute(...args));
+}
+
+if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
+  try {
+    const status = await runInbox(process.argv.slice(2));
+    if (typeof status === 'string') console.log(status);
+  } catch (error) {
+    console.error(`Inbox: ${error.message}`);
+    process.exitCode = 1;
+  }
 }
