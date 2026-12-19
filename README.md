@@ -68,8 +68,8 @@ Omitting `--dry-run` also previews. Review the JSON, including the executable na
 
 - Install a compatible, trusted provider CLI and authenticate it separately in a dedicated OS user profile free of private instructions, hooks and integrations. Confirm the provider account and any usage charges before execution. Relayloom uses the CLI's existing authentication and forwards a limited environment with ordinary system and profile variables. Environment-based API keys are excluded.
 - Use the absolute path to the executable named `claude`, `codex` or `agy` (or the corresponding `.exe` on Windows). Shell wrappers such as `.cmd` are unsupported. Review the binary as well as the preview.
-- For Claude Code, use a version that supports restricted mode and forwarded foreground subagent text. Keep managed startup integrations out of the dedicated profile.
-- For Codex, keep `AGENTS.md` and `AGENTS.override.md` absent from `~/.codex/`. Before sending the task, Relayloom runs a config-only app-server preflight. It requires the public-text restrictions to be effective, the MCP and integration settings to be empty, and no nonempty local configuration layers or managed requirements. Both invocations disable apps and plugins. The preflight may contact the provider to resolve account policy.
+- For Claude Code, use version 2.1.271 or later. Relayloom sets `omitClaudeMd` on the worker subagent and requires support for restricted mode and forwarded foreground subagent text. Keep managed startup integrations out of the dedicated profile. [Claude Code subagent fields](https://code.claude.com/docs/en/sub-agents#frontmatter-fields)
+- For Codex, the reviewed reference version is [0.175.0](https://github.com/openai/codex/releases/tag/rust-v0.175.0). Keep `AGENTS.md` and `AGENTS.override.md` absent from `~/.codex/`. Before sending the task, Relayloom runs a config-only app-server preflight. It requires the public-text restrictions to be effective, the MCP and integration settings to be empty, and no nonempty local configuration layers or managed requirements. Both invocations disable apps and plugins. The preflight may contact the provider to resolve account policy.
 - For Antigravity, keep `AGENTS.md` and `GEMINI.md` absent from both `~/.gemini/` and `~/.gemini/config/`. Also keep `rules`, `hooks.json`, `mcp_config.json` and `plugins` absent from `~/.gemini/config/`. Its `~/.gemini/antigravity-cli/settings.json` must be free of custom status lines and include these wildcard tool denials in `permissions.deny` (preserve other compatible settings).
 
 ```json
@@ -79,6 +79,8 @@ Omitting `--dry-run` also previews. Review the JSON, including the executable na
   }
 }
 ```
+
+Relayloom requires `download_url(*)` as an extra deny entry in its CLI settings check. Google documents `download_url` for the Antigravity App’s browser and omits it from the supported CLI actions. [Google Antigravity permissions](https://antigravity.google/docs/cli/permissions)
 
 ### Execute and review one task
 
