@@ -4,6 +4,8 @@ Pitwall runs local plans with named task owners, bounded concurrency, and review
 
 Source and issues are at [github.com/nexthorizoncapital/pitwall](https://github.com/nexthorizoncapital/pitwall).
 
+**Worked example:** [Reconcile a fictional deal](examples/deal.md) with two source statements and an independent review.
+
 ## Quick start with a human or AI worker
 
 Use Node.js 22 or newer on a local filesystem that supports hard links, such as NTFS, APFS, or ext4. From the repository, start a fictional trail guide and write its first job brief. If you install this checkout with `npm install -g .`, use `pitwall` in place of `node src/cli.mjs`.
