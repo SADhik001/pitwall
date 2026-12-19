@@ -15,7 +15,7 @@ node examples/inbox.mjs init
 node examples/inbox.mjs dispatch
 ```
 
-Open `.relayloom/inbox/job-1-1.json`. It contains a stable `workId`, the task brief, the required checks, and any approved prerequisite evidence. Give the brief to a person or a tool of your choice, or play the worker yourself. The inbox only reads and writes local JSON. It needs no account, API key, network access, or worker integration.
+Open `.relayloom/inbox/job-1-1.json`. It contains a stable `workId`, the task brief, the required checks, and any approved prerequisite evidence. Give the brief to a person or a tool of your choice, or play the worker yourself. Manual inbox handoffs and route previews use local JSON and require only Node.js. Live routing is optional and requires explicit execution.
 
 To try it yourself, save this as `.relayloom/inbox/result-1-1.json` and replace `COPY_WORK_ID_FROM_JOB` with the exact `workId` from the brief. For real work, record the deliverable and what each check observed.
 
@@ -45,6 +45,64 @@ node examples/inbox.mjs dispatch
 While a result is pending, the inbox `status` shows the task as `blocked` with a local “Awaiting result” note. An invalid file leaves the checkpoint as it was. A result with a failed check records the evidence and leaves the task blocked. Correct the file and explicitly `collect` again. To request a revision from review, run `node examples/inbox.mjs reject outline "Explain what needs to change"` and then dispatch. This creates `job-1-2.json` with a new work ID and expects `result-1-2.json`. Briefs and results from earlier revisions remain on disk. An explicit `retry <task-id> <note>` after reconciliation retains the current work ID and preserves an existing matching brief. Relayloom never re-dispatches approved work.
 
 For your own plan, place it at `.relayloom/inbox/plan.json` before `init` in a workspace with no inbox checkpoint. See the plan fields below. Use the inbox CLI for changes to its checkpoint and save each result completely before collecting it. The inbox assumes a trusted local workspace. Briefs, dependency evidence, results, and review notes are plain text. Keep the folder private and share only the material you intend your chosen worker to see. Check the evidence before sharing any dashboard snapshot.
+
+## Optional routing through local AI CLIs
+
+The inbox offers two routing modes for dispatched, public text-only tasks.
+
+- **Claude delegation** uses `claude-sonnet` or `claude-haiku` to request one foreground delegation from Opus to the selected worker model through Claude Code. The coordinator can call the selected worker, and the worker has an empty tool list. Relayloom saves the worker's complete JSON only when the coordinator's successful answer agrees with it.
+- **Direct routing** uses `codex` or `antigravity` to submit the task to the corresponding local CLI using its default model selection. Each command routes one task.
+
+In a fresh inbox, run `init` and `dispatch` from the quick start, then preview any route for `outline`. All four commands work offline, even without provider CLIs installed.
+
+```sh
+node examples/inbox.mjs route outline claude-sonnet --dry-run
+node examples/inbox.mjs route outline claude-haiku --dry-run
+node examples/inbox.mjs route outline codex --dry-run
+node examples/inbox.mjs route outline antigravity --dry-run
+```
+
+Omitting `--dry-run` also previews. Review the JSON, including the executable name, arguments, any `preflightArgs`, full `stdin` payload, work ID, attempt and `approval` hash. The preview leaves the checkpoint and inbox files unchanged.
+
+### Prerequisites for live execution
+
+- Install a compatible, trusted provider CLI and authenticate it separately in a dedicated OS user profile free of private instructions, hooks and integrations. Confirm the provider account and any usage charges before execution. Relayloom uses the CLI's existing authentication and forwards a limited environment with ordinary system and profile variables. Environment-based API keys are excluded.
+- Use the absolute path to the executable named `claude`, `codex` or `agy` (or the corresponding `.exe` on Windows). Shell wrappers such as `.cmd` are unsupported. Review the binary as well as the preview.
+- For Claude Code, use a version that supports restricted mode and forwarded foreground subagent text. Keep managed startup integrations out of the dedicated profile.
+- For Codex, keep `AGENTS.md` and `AGENTS.override.md` absent from `~/.codex/`. Before sending the task, Relayloom runs a config-only app-server preflight. It requires the public-text restrictions to be effective, the MCP and integration settings to be empty, and no nonempty local configuration layers or managed requirements. Both invocations disable apps and plugins. The preflight may contact the provider to resolve account policy.
+- For Antigravity, keep `AGENTS.md` and `GEMINI.md` absent from both `~/.gemini/` and `~/.gemini/config/`. Also keep `rules`, `hooks.json`, `mcp_config.json` and `plugins` absent from `~/.gemini/config/`. Its `~/.gemini/antigravity-cli/settings.json` must be free of custom status lines and include these wildcard tool denials in `permissions.deny` (preserve other compatible settings).
+
+```json
+{
+  "permissions": {
+    "deny": ["command(*)", "read_file(*)", "write_file(*)", "read_url(*)", "execute_url(*)", "download_url(*)", "mcp(*)"]
+  }
+}
+```
+
+### Execute and review one task
+
+Choose one of the previewed routes. Substitute the exact `approval` hash from the matching preview and the actual absolute executable path for the placeholders. These commands make a live provider request.
+
+```sh
+node examples/inbox.mjs route outline claude-sonnet --execute COPY_APPROVAL "ABSOLUTE_CLAUDE_EXECUTABLE"
+node examples/inbox.mjs route outline codex --execute COPY_APPROVAL "ABSOLUTE_CODEX_EXECUTABLE"
+```
+
+Use the same syntax with `claude-haiku` or `antigravity` and its matching preview and executable. The hash covers the route, payload and attempt. Preview again after any change or retry. Relayloom sends the work ID, task title, brief, required checks, and approved prerequisite IDs, evidence and check outcomes via standard input. Use only material suitable for disclosure to the provider, which may retain requests under its own policies. Keep any secrets and private material out of the preview and provider profile.
+
+On a valid response, execution writes the matching result JSON. Continue with the ordinary review gate.
+
+```sh
+node examples/inbox.mjs collect outline
+node examples/inbox.mjs status
+node examples/inbox.mjs approve outline "Read the outline and counted all three stops"
+node examples/inbox.mjs dispatch
+```
+
+Approve only after verifying the deliverable and checks. Failed checks leave the task blocked. Execution refuses an existing result or a previously claimed attempt. If execution fails or is interrupted, inspect the matching `route-<task-number>-<revision>-<attempt>.json` in the inbox. Use its work ID, start time, provider PID and any available session ID to reconcile external work and review any existing result. The PID identifies the launched process at the recorded start time. An uncertain outcome can include work that continued after the deadline. Once reconciled, use `retry outline "Reconciled the previous attempt"`, `dispatch` and a fresh preview to launch a new attempt. Relayloom does not automatically retry or switch routes.
+
+Routing uses an empty temporary working directory, requests CLI tool restrictions, and limits task input to 32 KiB and each process's output to 1 MiB. Preflight and provider execution share a 120-second deadline. At the deadline Relayloom attempts to stop the direct process, closes its pipes and releases the inbox lock after recording the outcome. A descendant can survive termination of the direct process. Treat the CLI as trusted code and keep routing to public text tasks. The offline tests exercise simulated provider responses and a real child process with inherited stdout. Live provider compatibility, account policy and the truth of model-reported evidence require independent verification.
 
 ## Built-in demo and tests
 
@@ -121,8 +179,8 @@ For the inbox, the lock directories are `.relayloom/inbox/inbox.lock` and `.rela
 
 ## Limits
 
-Relayloom is a single-machine coordinator. A checkpoint allows one writer at a time, and a runner holds that lock while its adapters settle. Review and recovery are operator actions. Relayloom does not verify the truth of an adapter's claims, sandbox trusted adapter code, manage accounts, or provide a provider integration.
+Relayloom is a single-machine coordinator. A checkpoint allows one writer at a time, and a runner holds that lock while its adapters settle. Review and recovery are operator actions. Relayloom does not verify the truth of an adapter's claims, sandbox trusted adapter code, or manage provider accounts. Optional inbox routing relies on compatible, separately authenticated local CLIs.
 
-The checkpoint keeps attempts, evidence, and review notes locally in plain JSON. Checkpoint replacement is atomic on a supported local filesystem. The checkpoint and an agent's external side effects are separate writes. An adapter must retain or deduplicate external work by work ID when the outcome of an interrupted attempt is uncertain. The runner does not impose timeouts or terminate adapter processes. Keep a backed-up checkpoint for recovery from storage loss.
+The checkpoint keeps attempts, evidence, and review notes locally in plain JSON. Checkpoint replacement is atomic on a supported local filesystem. The checkpoint and an agent's external side effects are separate writes. An adapter must retain or deduplicate external work by work ID when the outcome of an interrupted attempt is uncertain. The generic `run` API leaves timeouts and process termination to the adapter. Keep a backed-up checkpoint for recovery from storage loss.
 
 Distributed checkpoints, shared network filesystems, and automatic stale-lock removal are outside the supported model.

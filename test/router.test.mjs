@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
+import { spawn } from 'node:child_process';
+import { EventEmitter, once } from 'node:events';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -34,7 +35,7 @@ async function workspace(t, plan) {
   return { home, bin };
 }
 
-function mockProvider(answer) {
+function mockProvider(answer, profile = {}) {
   const calls = [];
   const launch = (file, args, options) => {
     const child = Object.assign(new EventEmitter(), {
@@ -42,6 +43,38 @@ function mockProvider(answer) {
       stdout: new PassThrough(),
       kill: () => queueMicrotask(() => child.emit('close', null)),
     });
+    if (args.includes('app-server')) {
+      const flags = args.flatMap((arg, index) => arg === '--disable' ? [args[index + 1]] : []);
+      const config = {
+        features: Object.fromEntries(flags.map((flag) => [flag, false])),
+        approval_policy: 'never', sandbox_mode: 'read-only', web_search: 'disabled',
+        project_doc_max_bytes: 0, mcp_servers: {},
+      };
+      const defaultLayers = [{ name: { type: 'sessionFlags' }, config, version: 'fixture' }];
+      let pending = '';
+      child.stdin.setEncoding('utf8').on('data', (part) => {
+        const lines = (pending + part).split('\n');
+        pending = lines.pop();
+        for (const line of lines) {
+          const message = JSON.parse(line);
+          const replies = {
+            initialize: { userAgent: 'codex_cli_rs/0.175.0' },
+            'config/read': { config: profile.config === null ? null : { ...config, ...profile.config },
+              layers: profile.layers ?? defaultLayers },
+            'configRequirements/read': { requirements: profile.requirements ?? null },
+          };
+          if (message.method === 'initialized') continue;
+          assert.ok(Object.hasOwn(replies, message.method));
+          assert.ok(!line.includes('Relayloom task'));
+          child.stdout.write(jsonLines([{ id: message.id, result: replies[message.method] }]));
+        }
+      });
+      child.stdin.on('end', () => {
+        child.stdout.end();
+        child.emit('close', 0);
+      });
+      return child;
+    }
     const call = { file, args, options, stdin: '' };
     calls.push(call);
     child.stdin.setEncoding('utf8').on('data', (part) => { call.stdin += part; });
@@ -123,7 +156,11 @@ test('Opus delegates one inbox task to Sonnet and one to Haiku through the mocke
   assert.equal(call.args[call.args.indexOf('--model') + 1], 'opus');
   const agents = JSON.parse(call.args[call.args.indexOf('--agents') + 1]);
   assert.equal(agents['relayloom-sonnet'].model, 'sonnet');
-  assert.deepEqual(agents['relayloom-coordinator'].tools, ['Agent(relayloom-sonnet)', 'Read']);
+  assert.deepEqual(agents['relayloom-coordinator'].tools, ['Agent(relayloom-sonnet)']);
+  assert.deepEqual(agents['relayloom-sonnet'].tools, []);
+  assert.equal(call.args[call.args.indexOf('--tools') + 1], 'Agent');
+  assert.deepEqual(call.args[call.args.indexOf('--disallowedTools') + 1].split(','),
+    ['Read', 'Glob', 'Grep', 'mcp__*']);
   assert.ok(call.args.includes('--restricted'));
   assert.ok(!call.args.includes('--fallback-model'));
   assert.equal((await readJson(join(inbox, 'state.json'))).records.outline.status, 'blocked');
@@ -284,5 +321,112 @@ test('a running route holds the inbox lock and preserves a racing manual result'
   }
   await rejected;
   assert.deepEqual(await readJson(resultFile), manual);
+  assert.equal(await runInbox(['collect', 'outline']), 'review');
+});
+
+test('Claude rejects an altered answer, incomplete worker output and completion without matching evidence', async (t) => {
+  const paths = await workspace(t);
+  const failures = [
+    (events, answer) => { events[3].result = JSON.stringify({ ...answer, evidence: 'Opus changed the answer.' }); },
+    (events) => { events[1].message.content[0].text = '{"workId":'; },
+    (events) => { events[1].message.stop_reason = 'max_tokens'; },
+    (events) => { [events[1], events[2]] = [events[2], events[1]]; },
+    (events) => { events[1].message.content.push({ type: 'tool_use', name: 'Read' }); },
+  ];
+  for (const corrupt of failures) {
+    const proposed = await preview('outline', 'claude-sonnet');
+    const answer = result(proposed);
+    const events = claudeEvents('sonnet', answer);
+    corrupt(events, answer);
+    const provider = mockProvider(() => ({ events }));
+    await assert.rejects(execute('outline', proposed, paths, provider.launch), /Claude did not/);
+    await assert.rejects(readJson(join(inbox, 'result-1-1.json')), { code: 'ENOENT' });
+    await runInbox(['retry', 'outline', 'Reconciled the invalid delegated result']);
+    await runInbox(['dispatch']);
+  }
+});
+
+test('Codex disables apps and refuses execution with an unverified integration profile', async (t) => {
+  const paths = await workspace(t);
+  const proposed = await preview('outline', 'codex');
+  const disabled = proposed.args.flatMap((arg, i) => arg === '--disable' ? [proposed.args[i + 1]] : []);
+  for (const feature of ['apps', 'plugins', 'remote_plugin', 'hooks', 'shell_tool']) {
+    assert.ok(disabled.includes(feature), feature);
+  }
+  for (const profile of [
+    { config: { mcp_servers: { synthetic: { command: 'offline-fixture' } } } },
+    { config: { features: { apps: true } } },
+    { requirements: { allowManagedHooksOnly: true } },
+    { config: { notify: ['offline-fixture'] } },
+    { config: null },
+    { layers: [{ name: { type: 'enterpriseManaged' }, config: {} }] },
+  ]) {
+    const provider = mockProvider(() => assert.fail('The task launched before the profile was verified'), profile);
+    await assert.rejects(execute('outline', proposed, paths, provider.launch), /Codex.*profile/);
+    assert.equal(provider.calls.length, 0);
+    await assert.rejects(readJson(join(inbox, 'route-1-1-1.json')), { code: 'ENOENT' });
+  }
+});
+
+test('timeout releases the inbox while descendant-held stdout is open and retains a reconcilable claim', async (t) => {
+  const paths = await workspace(t);
+  const proposed = await preview('outline', 'codex');
+  const collectResult = result(proposed);
+  const claimFile = join(inbox, 'route-1-1-1.json');
+  const sessionId = 'fictional-timeout-thread';
+  const output = jsonLines([{ type: 'thread.started', thread_id: sessionId }, ...codexEvents(collectResult)]);
+  const descendant = [
+    "process.stdout.write(process.argv[1], () => { process.send('ready'); process.disconnect(); });",
+    "setTimeout(() => {}, 4000);",
+  ].join('\n');
+  const parentScript = `
+    const { spawn } = require('node:child_process');
+    process.stdin.resume();
+    process.stdin.on('end', () => {
+      const child = spawn(process.execPath,
+        ['-e', ${JSON.stringify(descendant)}, ${JSON.stringify(output)}],
+        { stdio: ['ignore', 'inherit', 'ignore', 'ipc'], detached: true, windowsHide: true });
+      child.once('message', () => process.exit(0));
+      child.once('exit', (code) => process.exit(code || 1));
+    });
+  `;
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const provider = mockProvider(() => ({ events: codexEvents(collectResult) }));
+  let child;
+  let notifyStart;
+  const started = new Promise((resolve) => { notifyStart = resolve; });
+  const launch = (file, args, options) => {
+    if (args.includes('app-server')) return provider.launch(file, args, options);
+    child = spawn(process.execPath, ['-e', parentScript], options);
+    notifyStart(once(child, 'exit'));
+    return child;
+  };
+  const routing = execute('outline', proposed, paths, launch);
+  const rejected = assert.rejects(routing, /Provider timed out/);
+  const [code] = await Promise.race([started, routing]);
+  assert.equal(code, 0);
+  assert.equal(child.stdout.destroyed, false, 'A descendant still owns the stdout pipe');
+  await assert.rejects(runInbox(['retry', 'outline', 'Still running']), /State is locked/);
+  t.mock.timers.tick(120_000);
+  const watchdog = AbortSignal.timeout(1000);
+  await Promise.race([rejected, once(watchdog, 'abort')
+    .then(() => assert.fail('Timeout stayed blocked by inherited stdout'))]);
+  const claim = await readJson(claimFile);
+  assert.equal(claim.status, 'uncertain');
+  assert.equal(claim.providerPid, child.pid);
+  assert.equal(claim.providerSessionId, sessionId);
+  assert.equal(claim.workId, proposed.workId);
+  assert.equal(claim.attempt, 1);
+  assert.ok(Number.isFinite(Date.parse(claim.startedAt)));
+  await assert.rejects(readJson(join(inbox, 'result-1-1.json')), { code: 'ENOENT' });
+  await assert.rejects(execute('outline', proposed, paths, provider.launch), /already claimed/);
+  assert.equal(provider.calls.length, 0);
+  await runInbox(['retry', 'outline', 'Reconciled the timed-out attempt using the recorded session']);
+  await runInbox(['dispatch']);
+  const next = await preview('outline', 'codex');
+  assert.equal(next.attempt, 2);
+  assert.notEqual(next.approval, proposed.approval);
+  await execute('outline', next, paths, provider.launch);
+  assert.deepEqual(await readJson(claimFile), claim);
   assert.equal(await runInbox(['collect', 'outline']), 'review');
 });
