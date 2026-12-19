@@ -6,17 +6,17 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
-import { runInbox } from '../examples/inbox.mjs';
+import { runInbox } from '../src/inbox.mjs';
 import { readJson } from '../src/storage.mjs';
 
-const inbox = join('.relayloom', 'inbox');
+const inbox = join('.pitwall', 'inbox');
 const route = (id, name, ...args) => runInbox(['route', id, name, ...args]);
 const preview = async (id, name, ...args) => JSON.parse(await route(id, name, ...args));
 const jsonLines = (events) => events.map((event) => JSON.stringify(event)).join('\n') + '\n';
 
 async function workspace(t, plan) {
   const previous = process.cwd();
-  const cwd = await mkdtemp(join(tmpdir(), 'relayloom-router-test-'));
+  const cwd = await mkdtemp(join(tmpdir(), 'pitwall-router-test-'));
   process.chdir(cwd);
   t.after(async () => {
     process.chdir(previous);
@@ -65,7 +65,7 @@ function mockProvider(answer, profile = {}) {
           };
           if (message.method === 'initialized') continue;
           assert.ok(Object.hasOwn(replies, message.method));
-          assert.ok(!line.includes('Relayloom task'));
+          assert.ok(!line.includes('Pitwall task'));
           child.stdout.write(jsonLines([{ id: message.id, result: replies[message.method] }]));
         }
       });
@@ -106,7 +106,7 @@ function claudeEvents(model, answer) {
   const id = 'toolu_fictional';
   return [
     { type: 'assistant', parent_tool_use_id: null, message: { model: 'claude-opus-4-6', content: [
-      { type: 'tool_use', id, name: 'Agent', input: { subagent_type: `relayloom-${model}` } },
+      { type: 'tool_use', id, name: 'Agent', input: { subagent_type: `pitwall-${model}` } },
     ] } },
     { type: 'assistant', parent_tool_use_id: id, message: { model: `claude-${model}-4-5`,
       content: [{ type: 'text', text: JSON.stringify(answer) }] } },
@@ -134,6 +134,13 @@ test('offline preview shows exact input for one job and never launches or update
   assert.match(defaultPreview.stdin, /imaginary trail guide/);
   assert.equal(defaultPreview.attempt, 1);
   assert.equal(defaultPreview.stdin.includes('workflowId'), false);
+  for (const name of ['claude-sonnet', 'claude-haiku', 'antigravity']) {
+    const proposed = JSON.parse(await runInbox(['route', 'outline', name], { launch }));
+    assert.equal(proposed.route, name);
+    assert.equal(proposed.workId, defaultPreview.workId);
+    assert.match(proposed.approval, /^[a-f0-9]{64}$/);
+    assert.match(proposed.stdin, /exactly one .* per required check/);
+  }
   await assert.rejects(route('intro', 'codex'), /requires a dispatched job/);
   await assert.rejects(route('outline', '__proto__'), /Unknown route/);
   await assert.rejects(route('outline', 'codex', '--execute'), /Invalid arguments/);
@@ -155,9 +162,9 @@ test('Opus delegates one inbox task to Sonnet and one to Haiku through the mocke
   assert.deepEqual(call.args, sonnet.args);
   assert.equal(call.args[call.args.indexOf('--model') + 1], 'opus');
   const agents = JSON.parse(call.args[call.args.indexOf('--agents') + 1]);
-  assert.equal(agents['relayloom-sonnet'].model, 'sonnet');
-  assert.deepEqual(agents['relayloom-coordinator'].tools, ['Agent(relayloom-sonnet)']);
-  assert.deepEqual(agents['relayloom-sonnet'].tools, []);
+  assert.equal(agents['pitwall-sonnet'].model, 'sonnet');
+  assert.deepEqual(agents['pitwall-coordinator'].tools, ['Agent(pitwall-sonnet)']);
+  assert.deepEqual(agents['pitwall-sonnet'].tools, []);
   assert.equal(call.args[call.args.indexOf('--tools') + 1], 'Agent');
   assert.deepEqual(call.args[call.args.indexOf('--disallowedTools') + 1].split(','),
     ['Read', 'Glob', 'Grep', 'mcp__*']);
@@ -176,7 +183,7 @@ test('Opus delegates one inbox task to Sonnet and one to Haiku through the mocke
   await execute('intro', haiku, paths, next.launch);
   const nextArgs = next.calls[0].args;
   const nextAgents = JSON.parse(nextArgs[nextArgs.indexOf('--agents') + 1]);
-  assert.equal(nextAgents['relayloom-haiku'].model, 'haiku');
+  assert.equal(nextAgents['pitwall-haiku'].model, 'haiku');
   assert.equal(await runInbox(['collect', 'intro']), 'review');
 });
 
@@ -195,8 +202,14 @@ test('Codex and Antigravity route through stdin and preserve review and failed-c
   await runInbox(['dispatch']);
 
   const agy = await preview('intro', 'antigravity');
+  const conversationId = 'agy-fixture-session';
+  const resultEvent = { event: 'result', result: {
+    conversation_id: conversationId, status: 'SUCCESS', response: JSON.stringify(result(agy, 'first-stop', false)),
+  } };
   const next = mockProvider(() => ({ events: [
-    { event: 'result', result: { status: 'SUCCESS', response: JSON.stringify(result(agy, 'first-stop', false)) } },
+    { event: 'init', conversation_id: conversationId },
+    { event: 'step_update', step_update: { state: 'DONE', step_type: 'agent_response' } },
+    resultEvent,
   ] }));
   await assert.rejects(execute('intro', agy, paths, next.launch), /wildcard tool denials/);
   assert.equal(next.calls.length, 0);
@@ -212,10 +225,24 @@ test('Codex and Antigravity route through stdin and preserve review and failed-c
   await writeFile(hooks, '{}');
   await assert.rejects(execute('intro', agy, paths, next.launch), /without hooks, MCP or plugins/);
   await rm(hooks);
-  await execute('intro', agy, paths, next.launch);
+  const incomplete = mockProvider(() => ({ events: [
+    resultEvent, { event: 'step_update', step_update: { state: 'ACTIVE' } },
+  ] }));
+  await assert.rejects(execute('intro', agy, paths, incomplete.launch), /did not return a successful result/);
+  await assert.rejects(readFile(join(inbox, 'result-2-1.json')), { code: 'ENOENT' });
+  const claim = await readJson(join(inbox, 'route-2-1-1.json'));
+  assert.equal(claim.status, 'uncertain');
+  assert.equal(claim.providerSessionId, conversationId);
+  await runInbox(['retry', 'intro', 'Reconciled the fixture conversation']);
+  await runInbox(['dispatch']);
+  const retryPreview = await preview('intro', 'antigravity');
+  await execute('intro', retryPreview, paths, next.launch);
+  const completed = await readJson(join(inbox, 'route-2-1-2.json'));
+  assert.equal(completed.status, 'completed');
+  assert.equal(completed.providerSessionId, conversationId);
   const call = next.calls[0];
   assert.equal(call.options.shell, false);
-  assert.deepEqual(call.args, agy.args);
+  assert.deepEqual(call.args, retryPreview.args);
   assert.ok(call.args.includes('--mode=plan') && call.args.includes('--sandbox'));
   assert.equal(JSON.parse(call.stdin).event, 'user');
   assert.match(JSON.parse(call.stdin).message.content, /Cedar Gate/);
@@ -229,8 +256,8 @@ test('task metacharacters stay in stdin and arbitrary environment variables stay
     id: 'quote', title: 'Quote the labels', agent: 'Drafter', dependsOn: [], brief,
     checks: [{ id: 'read-back', description: 'Compare the labels to the supplied text.' }],
   }] });
-  process.env.RELAYLOOM_TEST_SECRET = 'synthetic-value';
-  t.after(() => { delete process.env.RELAYLOOM_TEST_SECRET; });
+  process.env.PITWALL_TEST_SECRET = 'synthetic-value';
+  t.after(() => { delete process.env.PITWALL_TEST_SECRET; });
   const proposed = await preview('quote', 'codex');
   const provider = mockProvider(() => ({ events: codexEvents(result(proposed, 'read-back')) }));
   const codexHome = join(paths.home, '.codex');
@@ -245,7 +272,7 @@ test('task metacharacters stay in stdin and arbitrary environment variables stay
   assert.equal(call.options.shell, false);
   assert.equal(call.args.some((arg) => arg.includes('@draft.txt')), false);
   assert.ok(call.stdin.includes(JSON.stringify(brief)));
-  assert.equal(call.options.env.RELAYLOOM_TEST_SECRET, undefined);
+  assert.equal(call.options.env.PITWALL_TEST_SECRET, undefined);
 });
 
 test('execution rejects stale approval, bad paths and altered inbox briefs without launching', async (t) => {

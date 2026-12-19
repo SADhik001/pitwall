@@ -12,7 +12,7 @@ export async function readJson(file) {
 }
 
 export async function writeJson(file, value, { create = false } = {}) {
-  const staging = join(dirname(file), `.relayloom-${randomUUID()}.tmp`);
+  const staging = join(dirname(file), `.pitwall-${randomUUID()}.tmp`);
   const handle = await open(staging, 'wx', 0o600);
   try {
     try {
@@ -35,7 +35,7 @@ export async function readState(file) {
   const entry = await lstat(file);
   if (!entry.isFile()) throw new Error('State path must be a regular file');
   const state = await readJson(file);
-  if (state?.version !== 1) throw new Error('Unsupported Relayloom state version');
+  if (state?.version !== 1) throw new Error('Unsupported Pitwall state version');
   return state;
 }
 

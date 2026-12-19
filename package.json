@@ -1,13 +1,33 @@
 {
-  "name": "relayloom",
+  "name": "pitwall",
   "version": "0.1.0",
   "description": "Local task orchestration with evidence and review gates",
   "type": "module",
-  "exports": "./src/relayloom.mjs",
+  "exports": "./src/pitwall.mjs",
   "scripts": {
     "test": "node --test",
     "demo": "node src/cli.mjs demo"
   },
-  "engines": { "node": ">=22" },
-  "license": "MIT"
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "MIT",
+  "bin": {
+    "pitwall": "./src/cli.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nexthorizoncapital/pitwall.git"
+  },
+  "homepage": "https://github.com/nexthorizoncapital/pitwall",
+  "bugs": {
+    "url": "https://github.com/nexthorizoncapital/pitwall/issues"
+  },
+  "files": [
+    "src/",
+    "examples/inbox.mjs",
+    "examples/launch.json",
+    "examples/launch-artifacts.json",
+    "dashboard/index.html"
+  ]
 }

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 test('CLI demo reports approvals and blocked tasks separately in a mixed wave', async (t) => {
-  const directory = await mkdtemp(join(tmpdir(), 'relayloom-demo-test-'));
+  const directory = await mkdtemp(join(tmpdir(), 'pitwall-demo-test-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   await Promise.all([
     cp(new URL('../src/', import.meta.url), join(directory, 'src'), { recursive: true }),
@@ -28,7 +28,7 @@ test('CLI demo reports approvals and blocked tasks separately in a mixed wave', 
     'Blocked: rollout',
     'Reviewed and approved: landing',
   ]);
-  const stopped = /^Relayloom: Demo stopped before approval of every task\. See (\.relayloom[\\/]demo-[^\\/\r\n]+[\\/]snapshot\.json)$/.exec(demo.stderr.trimEnd());
+  const stopped = /^Pitwall: Demo stopped before approval of every task\. See (\.pitwall[\\/]demo-[^\\/\r\n]+[\\/]snapshot\.json)$/.exec(demo.stderr.trimEnd());
   assert.ok(stopped, demo.stderr);
   const snapshot = JSON.parse(await readFile(join(directory, stopped[1]), 'utf8'));
   assert.deepEqual(Object.fromEntries(snapshot.tasks.map(({ id, status }) => [id, status])), {

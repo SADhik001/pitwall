@@ -1,24 +1,27 @@
+#!/usr/bin/env node
 import { mkdir, mkdtemp } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { offlineLaunch } from './demo.mjs';
-import { approve, exportSnapshot, init, reject, retry, run, snapshot, submit } from './relayloom.mjs';
+import { runInbox } from './inbox.mjs';
+import { approve, exportSnapshot, init, reject, retry, run, snapshot, submit } from './pitwall.mjs';
 import { readJson } from './storage.mjs';
 
-const usage = `Relayloom
-  node src/cli.mjs demo
-  node src/cli.mjs init <plan.json> <state.json>
-  node src/cli.mjs status <state.json>
-  node src/cli.mjs approve <state.json> <task-id> <review-note>
-  node src/cli.mjs reject <state.json> <task-id> <review-note>
-  node src/cli.mjs retry <state.json> <task-id> <reconciliation-note>
-  node src/cli.mjs submit <state.json> <task-id> <result.json>
-  node src/cli.mjs export <state.json> <new-snapshot.json>
+const usage = `Pitwall
+  pitwall inbox --help
+  pitwall demo
+  pitwall init <plan.json> <state.json>
+  pitwall status <state.json>
+  pitwall approve <state.json> <task-id> <review-note>
+  pitwall reject <state.json> <task-id> <review-note>
+  pitwall retry <state.json> <task-id> <reconciliation-note>
+  pitwall submit <state.json> <task-id> <result.json>
+  pitwall export <state.json> <new-snapshot.json>
 
-Use run(stateFile, { adapter, concurrency }) from src/relayloom.mjs to execute a custom plan.`;
+Use run(stateFile, { adapter, concurrency }) from src/pitwall.mjs to execute a custom plan.`;
 
 async function demo() {
   const plan = await readJson(new URL('../examples/launch.json', import.meta.url));
-  const root = join(process.cwd(), '.relayloom');
+  const root = join(process.cwd(), '.pitwall');
   await mkdir(root, { recursive: true });
   const directory = await mkdtemp(join(root, 'demo-'));
   const file = join(directory, 'state.json');
@@ -65,6 +68,9 @@ const [command, ...args] = process.argv.slice(2);
 try {
   if (!command || command === '--help' || command === 'help') {
     console.log(usage);
+  } else if (command === 'inbox') {
+    const status = await runInbox(args);
+    if (typeof status === 'string') console.log(status);
   } else {
     if (!Object.hasOwn(commands, command) || args.length !== commands[command].count) {
       throw new Error(`Invalid arguments\n${usage}`);
@@ -73,6 +79,6 @@ try {
     if (typeof status === 'string') console.log(status);
   }
 } catch (error) {
-  console.error(`Relayloom: ${error.message}`);
+  console.error(`Pitwall: ${error.message}`);
   process.exitCode = 1;
 }

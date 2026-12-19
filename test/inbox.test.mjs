@@ -6,8 +6,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+const cli = fileURLToPath(new URL('../src/cli.mjs', import.meta.url));
 const inboxCli = fileURLToPath(new URL('../examples/inbox.mjs', import.meta.url));
-const scratch = fileURLToPath(new URL('../.relayloom/', import.meta.url));
+const scratch = fileURLToPath(new URL('../.pitwall/', import.meta.url));
 const readJson = async (file) => JSON.parse(await readFile(file, 'utf8'));
 const writeJson = (file, data) => writeFile(file, JSON.stringify(data));
 
@@ -15,10 +16,10 @@ async function workspace(t) {
   await mkdir(scratch, { recursive: true });
   const cwd = await mkdtemp(join(scratch, 'inbox-test-'));
   t.after(() => rm(cwd, { recursive: true, force: true }));
-  const inbox = join(cwd, '.relayloom', 'inbox');
+  const inbox = join(cwd, '.pitwall', 'inbox');
 
-  async function command(...args) {
-    const child = spawn(process.execPath, [inboxCli, ...args], { cwd });
+  async function command(entrypoint, ...args) {
+    const child = spawn(process.execPath, [entrypoint, ...args], { cwd });
     let stdout = '';
     let stderr = '';
     child.stdout.setEncoding('utf8').on('data', (data) => { stdout += data; });
@@ -28,20 +29,20 @@ async function workspace(t) {
   }
 
   async function call(...args) {
-    const { code, stdout, stderr } = await command(...args);
+    const { code, stdout, stderr } = await command(cli, 'inbox', ...args);
     assert.equal(code, 0, `${args.join(' ')}\n${stderr}`);
     return stdout;
   }
 
   async function fails(message, ...args) {
-    const { code, stderr } = await command(...args);
+    const { code, stderr } = await command(cli, 'inbox', ...args);
     assert.equal(code, 1, args.join(' '));
     assert.match(stderr, message);
   }
 
   const file = (name) => join(inbox, name);
   const state = () => readJson(file('state.json'));
-  return { cwd, inbox, file, call, fails, state };
+  return { cwd, inbox, file, call, fails, state, command };
 }
 
 function outlineResult(workId, passed = true) {
@@ -202,7 +203,7 @@ test('inbox rejects linked directories and results that are not regular files', 
   const { cwd, inbox, file, call, fails, state } = await workspace(t);
   const outside = join(cwd, 'outside');
   await mkdir(outside);
-  await mkdir(join(cwd, '.relayloom'));
+  await mkdir(join(cwd, '.pitwall'));
   await symlink(outside, inbox, process.platform === 'win32' ? 'junction' : 'dir');
   await fails(/Expected a local directory/, 'init');
   assert.deepEqual(await readdir(outside), []);
@@ -214,4 +215,32 @@ test('inbox rejects linked directories and results that are not regular files', 
   await mkdir(file('result-1-1.json'));
   await fails(/Expected a regular file/, 'collect', 'outline');
   assert.deepEqual(await state(), waiting);
+});
+
+test('the branded CLI and legacy entry point resume the same inbox without moving it', async (t) => {
+  const { cwd, inbox, file, call, fails, state, command } = await workspace(t);
+  await call('init');
+  await call('dispatch');
+  const work = await readJson(file('job-1-1.json'));
+  const checkpoint = await state();
+  const legacy = join(cwd, '.relayloom');
+  await rename(join(cwd, '.pitwall'), legacy);
+  const legacyInbox = join(legacy, 'inbox');
+
+  const oldCommand = await command(inboxCli, 'status');
+  assert.equal(oldCommand.code, 0, oldCommand.stderr);
+  assert.deepEqual(JSON.parse(oldCommand.stdout), JSON.parse(await call('status')));
+  assert.deepEqual(await readJson(join(legacyInbox, 'state.json')), checkpoint);
+  const proposed = JSON.parse(await call('route', 'outline', 'codex'));
+  assert.equal(proposed.workId, work.workId);
+  await writeJson(join(legacyInbox, 'result-1-1.json'), outlineResult(work.workId));
+  assert.equal(await call('collect', 'outline'), 'review');
+  assert.equal(await call('approve', 'outline', 'Verified the existing brief'), 'done');
+  await call('dispatch');
+  assert.equal((await readJson(join(legacyInbox, 'job-2-1.json'))).task.id, 'intro');
+  await assert.rejects(readdir(join(cwd, '.pitwall')), { code: 'ENOENT' });
+
+  await mkdir(inbox, { recursive: true });
+  await fails(/Both .* exist/, 'dispatch');
+  assert.deepEqual(await readdir(inbox), []);
 });

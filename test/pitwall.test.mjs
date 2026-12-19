@@ -9,10 +9,10 @@ import { fileURLToPath } from 'node:url';
 import { offlineLaunch } from '../src/demo.mjs';
 import {
   approve, exportSnapshot, init, reject, retry, run, snapshot, submit,
-} from '../src/relayloom.mjs';
+} from '../src/pitwall.mjs';
 
-const scratch = fileURLToPath(new URL('../.relayloom/', import.meta.url));
-const apiUrl = new URL('../src/relayloom.mjs', import.meta.url).href;
+const scratch = fileURLToPath(new URL('../.pitwall/', import.meta.url));
+const apiUrl = new URL('../src/pitwall.mjs', import.meta.url).href;
 const cliFile = fileURLToPath(new URL('../src/cli.mjs', import.meta.url));
 
 function task(id, agent, dependsOn = []) {

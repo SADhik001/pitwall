@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <meta name="color-scheme" content="light">
-<title>Relayloom — Task dashboard</title>
+<title>Pitwall — Task dashboard</title>
 <style>
 :root {
   --paper: #f4f0e7;
@@ -158,7 +158,7 @@ progress::-moz-progress-bar { background: var(--rust); }
 <body>
 <header class="masthead">
   <div class="shell">
-    <div class="brand"><span class="mark" aria-hidden="true"><i></i></span>Relayloom</div>
+    <div class="brand"><span class="mark" aria-hidden="true"><i></i></span>Pitwall</div>
     <div class="tools">
       <button class="reset" id="reset" type="button" hidden>Load demo</button>
       <button class="open" id="open" type="button"><span aria-hidden="true">↗</span>Open JSON</button>
@@ -254,7 +254,7 @@ function signal() {
 
 function validate(data) {
   if (!data || typeof data.title !== "string" || !Array.isArray(data.tasks)) {
-    throw new Error("Choose a Relayloom snapshot with a title and a tasks array.");
+    throw new Error("Choose a Pitwall snapshot with a title and a tasks array.");
   }
   const ids = new Set();
   for (const task of data.tasks) {

@@ -1,6 +1,8 @@
+.pitwall/
 .relayloom/
 *.state.json
 *.state.json.lock/
 *.snapshot.json
+.pitwall-*.tmp
 .relayloom-*.tmp
 node_modules/
