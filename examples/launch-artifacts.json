@@ -1,0 +1,20 @@
+{
+  "positioning": {
+    "product": "Dayfold Planner",
+    "audience": "Small teams planning their week",
+    "promise": "Plan the week on one page."
+  },
+  "rollout": { "steps": ["preview", "public", "followup"] },
+  "landing": {
+    "headline": "Meet Dayfold Planner",
+    "subtitle": "Plan the week on one page."
+  },
+  "support": {
+    "answers": [
+      { "topic": "availability", "answer": "The launch page links to the planner." },
+      { "topic": "feedback", "answer": "Use the feedback form linked from the planner." }
+    ]
+  },
+  "signoff": { "accepted": ["landing", "support"] },
+  "followup": { "metrics": ["visits", "feedback"], "afterDays": 7 }
+}

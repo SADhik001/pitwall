@@ -1,0 +1,13 @@
+{
+  "name": "relayloom",
+  "version": "0.1.0",
+  "description": "Local task orchestration with evidence and review gates",
+  "type": "module",
+  "exports": "./src/relayloom.mjs",
+  "scripts": {
+    "test": "node --test",
+    "demo": "node src/cli.mjs demo"
+  },
+  "engines": { "node": ">=22" },
+  "license": "MIT"
+}
