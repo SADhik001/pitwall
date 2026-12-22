@@ -17,11 +17,11 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/nexthorizoncapital/pitwall.git"
+    "url": "git+https://github.com/SADhik001/pitwall.git"
   },
-  "homepage": "https://github.com/nexthorizoncapital/pitwall",
+  "homepage": "https://github.com/SADhik001/pitwall",
   "bugs": {
-    "url": "https://github.com/nexthorizoncapital/pitwall/issues"
+    "url": "https://github.com/SADhik001/pitwall/issues"
   },
   "files": [
     "src/",

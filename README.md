@@ -2,7 +2,7 @@
 
 Pitwall runs local plans with named task owners, bounded concurrency, and review gates. It checkpoints a task before calling its adapter and queues dependents until every prerequisite has been approved.
 
-Source and issues are at [github.com/nexthorizoncapital/pitwall](https://github.com/nexthorizoncapital/pitwall).
+Source and issues are at [github.com/SADhik001/pitwall](https://github.com/SADhik001/pitwall).
 
 **Worked example:** [Reconcile a fictional deal](examples/deal.md) with two source statements and an independent review.
 
