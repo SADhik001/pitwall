@@ -1,8 +1,9 @@
-.pitwall/
-.relayloom/
-*.state.json
-*.state.json.lock/
-*.snapshot.json
-.pitwall-*.tmp
-.relayloom-*.tmp
+.agent-bridge/
+.agents/
+.claude/
+.codex/
+.env
+.env.*
+auth.json
+.credentials.json
 node_modules/

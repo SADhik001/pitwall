@@ -1,0 +1,7 @@
+{
+  "name": "orchestrator-mode",
+  "version": "1.0.0",
+  "description": "Claude plans and dispatches quota-aware Codex workers.",
+  "author": {"name": "Local Plugins"},
+  "keywords": ["orchestration", "codex", "windows"]
+}

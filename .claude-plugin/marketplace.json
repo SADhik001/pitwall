@@ -1,0 +1,9 @@
+{
+  "name": "pitwall",
+  "owner": { "name": "Pitwall contributors" },
+  "metadata": { "description": "Local Windows orchestration for Claude Code" },
+  "plugins": [
+    { "name": "orchestrator-mode", "source": "./plugin" },
+    { "name": "session-dashboard", "source": "./hub" }
+  ]
+}

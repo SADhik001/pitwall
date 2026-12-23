@@ -1,0 +1,7 @@
+{
+  "name": "session-dashboard",
+  "version": "0.2.0",
+  "description": "Open a Sessions panel for local Claude sessions, workers, and usage.",
+  "author": { "name": "Local" },
+  "types": "./types/index.d.ts"
+}

@@ -1,0 +1,11 @@
+{
+  "description": "Load planner instructions and respect the Claude subagent quota.",
+  "hooks": {
+    "SessionStart": [{"hooks": [
+      {"type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/claude-hook.mjs", "planner"]}
+    ]}],
+    "PreToolUse": [{"matcher": "Agent", "hooks": [
+      {"type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/claude-hook.mjs", "quota"]}
+    ]}]
+  }
+}

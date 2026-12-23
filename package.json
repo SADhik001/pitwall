@@ -1,33 +1,14 @@
 {
   "name": "pitwall",
-  "version": "0.1.0",
-  "description": "Local task orchestration with evidence and review gates",
+  "private": true,
+  "version": "0.2.0",
+  "description": "Claude Code orchestration and a local session dashboard for Windows",
   "type": "module",
-  "exports": "./src/pitwall.mjs",
   "scripts": {
-    "test": "node --test",
-    "demo": "node src/cli.mjs demo"
+    "test": "node --test tests/*.test.mjs hub/tests/*.test.mjs"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=24.2.0"
   },
-  "license": "MIT",
-  "bin": {
-    "pitwall": "./src/cli.mjs"
-  },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/SADhik001/pitwall.git"
-  },
-  "homepage": "https://github.com/SADhik001/pitwall",
-  "bugs": {
-    "url": "https://github.com/SADhik001/pitwall/issues"
-  },
-  "files": [
-    "src/",
-    "examples/inbox.mjs",
-    "examples/launch.json",
-    "examples/launch-artifacts.json",
-    "dashboard/index.html"
-  ]
+  "license": "MIT"
 }
